@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tectonic
+Name[sv]=Tectonic
+Comment=Plate tectonics, ice ages and coastlines from 4.4 billion years ago to today
+Comment[sv]=Plattektonik, istider och kustlinjer från 4,4 miljarder år sedan till i dag
+Exec=tectonic
+Icon=tectonic
+Terminal=false
+Categories=Education;Science;Geography;
+StartupWMClass=tectonic

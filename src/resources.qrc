@@ -1,0 +1,20 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="Timeline.qml">Timeline.qml</file>
+        <file alias="InfoPanel.qml">InfoPanel.qml</file>
+        <file alias="LayerPanel.qml">LayerPanel.qml</file>
+        <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
+        <file alias="shaders/common.glsl">shaders/common.glsl</file>
+        <file alias="shaders/globe.vert">shaders/globe.vert</file>
+        <file alias="shaders/globe.frag">shaders/globe.frag</file>
+        <file alias="shaders/surface.vert">shaders/surface.vert</file>
+        <file alias="shaders/surface.frag">shaders/surface.frag</file>
+        <file alias="shaders/line.vert">shaders/line.vert</file>
+        <file alias="shaders/line.geom">shaders/line.geom</file>
+        <file alias="shaders/line.frag">shaders/line.frag</file>
+        <file alias="shaders/flat.vert">shaders/flat.vert</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/sv.json">i18n/sv.json</file>
+    </qresource>
+</RCC>

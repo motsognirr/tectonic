@@ -1,0 +1,11 @@
+#!/bin/sh
+# Downloads the plate model, coastlines, relief and the LR04 ice-volume record
+# into .cache/ and builds the app's data files in data/ (about 290 MB, takes
+# 10-15 minutes). Needs uv and opj_decompress (openjpeg2).
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+command -v uv >/dev/null || { echo "uv is required (https://docs.astral.sh/uv/)" >&2; exit 1; }
+command -v opj_decompress >/dev/null || { echo "opj_decompress is required: omarchy-pkg-add openjpeg2" >&2; exit 1; }
+cd "$ROOT/tools"
+exec uv run --python 3.12 python prepare.py "$@"
