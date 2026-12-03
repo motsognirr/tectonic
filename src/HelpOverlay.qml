@@ -8,9 +8,13 @@ Rectangle {
     id: root
     color: "#cc000000"
 
+    // The window owns whether help shows; assigning `visible` here would
+    // break its binding and keep help from opening again.
+    signal closeRequested()
+
     MouseArea {
         anchors.fill: parent
-        onClicked: root.visible = false
+        onClicked: root.closeRequested()
     }
 
     Pane {

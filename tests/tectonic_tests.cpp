@@ -112,6 +112,93 @@ private slots:
         QVERIFY((a - b).length() < 1e-3);
     }
 
+    void iceSheetsHandOverSmoothlyFromLr04()
+    {
+        Climate climate;
+        climate.setLr04({0.0, 0.021, 5.32}, {3.23, 4.95, 2.91});
+        // No jump at the oldest sample, and the pre-LR04 state further back.
+        const IceState inside = climate.at(5.32), beyond = climate.at(5.33);
+        QVERIFY(std::abs(inside.sheetIndex - beyond.sheetIndex) < 0.01);
+        QVERIFY(std::abs(inside.seaLimitNorth - beyond.seaLimitNorth) < 0.1);
+        QCOMPARE(climate.at(6.0).sheetIndex, -0.45);
+        for (double ma = 5.2; ma < 6.0; ma += 0.01)
+            QVERIFY2(std::abs(climate.at(ma).sheetIndex - climate.at(ma + 0.01).sheetIndex) < 0.03,
+                     qPrintable(QString::number(ma)));
+    }
+
+    void subductionTeethAreEvenlySpaced()
+    {
+        // Along the equator in 1 degree segments, with teeth further apart
+        // than a segment is long.
+        std::vector<QVector3D> line;
+        for (int lon = 0; lon <= 40; ++lon)
+            line.push_back(QVector3D(std::cos(qDegreesToRadians(double(lon))), std::sin(qDegreesToRadians(double(lon))), 0));
+        for (double spacingDeg : {0.4, 1.0, 1.8, 2.5}) {
+            const double spacing = qDegreesToRadians(spacingDeg);
+            const auto teeth = Boundaries::teeth(line, spacing);
+            QVERIFY(teeth.size() > 10);
+            auto lonOf = [](const QVector3D &p) { return std::atan2(p.y(), p.x()); };
+            QVERIFY(std::abs(lonOf(teeth.front().position) - spacing / 2) < 1e-4);
+            for (size_t i = 1; i < teeth.size(); ++i)
+                QVERIFY2(std::abs(lonOf(teeth[i].position) - lonOf(teeth[i - 1].position) - spacing) < 1e-4,
+                         qPrintable(QString("spacing %1, tooth %2").arg(spacingDeg).arg(i)));
+        }
+    }
+
+    void damagedDataFilesAreReported()
+    {
+        QTemporaryDir dir;
+        // Headers that promise far more than the file holds.
+        QByteArray mesh("TMSH");
+        for (quint32 v : {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu})
+            mesh.append(reinterpret_cast<const char *>(&v), 4);
+        write(dir.path() + "/huge.mesh", mesh);
+        Mesh m;
+        QString error;
+        QVERIFY(!m.load(dir.path() + "/huge.mesh", &error));
+        QVERIFY(error.contains("truncated"));
+
+        // A well-sized mesh whose index points past its one vertex.
+        QByteArray bad("TMSH");
+        for (quint32 v : {1u, 3u, 0u})
+            bad.append(reinterpret_cast<const char *>(&v), 4);
+        bad.append(QByteArray(6 * 4, '\0'));
+        for (quint32 v : {0u, 0u, 5u})
+            bad.append(reinterpret_cast<const char *>(&v), 4);
+        write(dir.path() + "/bad.mesh", bad);
+        error.clear();
+        QVERIFY(!m.load(dir.path() + "/bad.mesh", &error));
+        QVERIFY(error.contains("not a tectonic data file"));
+
+        QByteArray boundaries("TBND");
+        const quint32 count = 0xFFFFFFFFu;
+        const float step = 1;
+        boundaries.append(reinterpret_cast<const char *>(&count), 4);
+        boundaries.append(reinterpret_cast<const char *>(&step), 4);
+        write(dir.path() + "/huge.bin", boundaries);
+        Boundaries b;
+        QVERIFY(!b.load(dir.path() + "/huge.bin", &error));
+    }
+
+    void backendListsOnlyNotifyWhenTheyChange()
+    {
+        Climate climate;
+        Backend backend(nullptr, &climate, {});
+        QSignalSpy chain(&backend, &Backend::chainChanged), events(&backend, &Backend::eventsChanged);
+        backend.setTime(150.0);
+        QCOMPARE(chain.count(), 1);
+        backend.setTime(149.5);  // still Late Jurassic
+        backend.setTime(149.0);
+        QCOMPARE(chain.count(), 1);
+        QCOMPARE(QString(backend.chain().last().toMap().value("name").toString()), QString("Late Jurassic"));
+        const int before = events.count();
+        backend.setTime(148.9);
+        QCOMPARE(events.count(), before);
+        backend.setTime(66.0);
+        QCOMPARE(chain.count(), 2);
+        QVERIFY(events.count() > before);
+    }
+
     void timeIsFormattedForPeople()
     {
         QLocale::setDefault(QLocale::c());
@@ -206,6 +293,20 @@ private slots:
         QCOMPARE(translator.translate("Main", "Save"), QString("Spara"));
         translator.setLanguageOverride("");
         QCOMPARE(translator.language(), QString("pt-BR"));
+    }
+
+    void translatorNotifiesOncePerChange()
+    {
+        QTemporaryDir dir;
+        write(dir.path() + "/language", "en\n");
+        Translator translator(dir.path() + "/language", dir.path());
+        QSignalSpy changed(&translator, &Translator::changed);
+        translator.setLanguageOverride("sv");  // a new language
+        QCOMPARE(changed.count(), 1);
+        translator.setLanguageOverride("");    // back to English
+        QCOMPARE(changed.count(), 2);
+        translator.setLanguageOverride("en");  // same language, new override
+        QCOMPARE(changed.count(), 3);
     }
 
 private:

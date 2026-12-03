@@ -108,6 +108,7 @@ private:
     bool m_ready = false, m_failed = false;
     GLuint m_globeProgram = 0, m_surfaceProgram = 0, m_lineProgram = 0, m_flatProgram = 0;
     GLuint m_emptyVao = 0, m_rotationTexture = 0, m_reliefTexture = 0;
+    QSize m_reliefSize;  // as uploaded, which may be smaller than the data
     GpuMesh m_crust, m_landLow, m_landHigh, m_lakes;
     GpuLines m_coastLow, m_coastHigh, m_gridLines, m_boundaryLines, m_teeth;
     const void *m_boundarySnapshot = nullptr;
@@ -305,6 +306,7 @@ bool GlobeRenderer::initialize() {
         w /= 2;
         h /= 2;
     }
+    m_reliefSize = QSize(w, h);
     glGenTextures(1, &m_reliefTexture);
     glBindTexture(GL_TEXTURE_2D, m_reliefTexture);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
@@ -336,29 +338,16 @@ void GlobeRenderer::rebuildBoundaries(const std::vector<Boundaries::Strip> *stri
                 continue;
             // Teeth on the overriding plate's side, spaced along the trench.
             const float side = strip.polarity == 1 ? 1.0f : -1.0f;
-            const double spacing = toothSize * 2.6;
-            double carried = spacing * 0.5;
-            for (size_t i = 1; i < strip.points.size(); ++i) {
-                const QVector3D a = strip.points[i - 1], b = strip.points[i];
-                const double length = std::acos(std::clamp(double(QVector3D::dotProduct(a, b)), -1.0, 1.0));
-                if (length <= 0)
-                    continue;
-                for (double s = carried; s < length; s += spacing) {
-                    const float f = float(s / length);
-                    const QVector3D p = (a * (1 - f) + b * f).normalized();
-                    const QVector3D tangent = (b - a).normalized();
-                    const QVector3D left = QVector3D::crossProduct(p, tangent).normalized() * side;
-                    const float hw = float(toothSize * 0.45), height = float(toothSize);
-                    const QVector3D corners[3] = {(p + tangent * hw).normalized(), (p - tangent * hw).normalized(),
-                                                  (p + left * height).normalized()};
-                    const quint32 base2 = quint32(tv.size() / 6);
-                    for (const auto &c : corners)
-                        tv.insert(tv.end(), {c.x(), c.y(), c.z(), -1.0f, kNoBegin, 2.0f});
-                    tidx.insert(tidx.end(), {base2, base2 + 1, base2 + 2});
-                    carried = s + spacing - length;
-                }
-                if (carried >= length)
-                    carried -= length;
+            const float hw = float(toothSize * 0.45), height = float(toothSize);
+            for (const Boundaries::Tooth &t : Boundaries::teeth(strip.points, toothSize * 2.6)) {
+                const QVector3D left = QVector3D::crossProduct(t.position, t.tangent).normalized() * side;
+                const QVector3D corners[3] = {(t.position + t.tangent * hw).normalized(),
+                                              (t.position - t.tangent * hw).normalized(),
+                                              (t.position + left * height).normalized()};
+                const quint32 base2 = quint32(tv.size() / 6);
+                for (const auto &c : corners)
+                    tv.insert(tv.end(), {c.x(), c.y(), c.z(), -1.0f, kNoBegin, 2.0f});
+                tidx.insert(tidx.end(), {base2, base2 + 1, base2 + 2});
             }
         }
     }
@@ -517,7 +506,7 @@ void GlobeRenderer::render() {
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, m_reliefTexture);
     glUniform1i(loc(m_surfaceProgram, "uRelief"), 1);
-    glUniform2f(loc(m_surfaceProgram, "uReliefSize"), float(data.reliefWidth), float(data.reliefHeight));
+    glUniform2f(loc(m_surfaceProgram, "uReliefSize"), float(m_reliefSize.width()), float(m_reliefSize.height()));
     glUniform1f(loc(m_surfaceProgram, "uReliefMetres"), 32767.0f * data.reliefScale);
     const double reliefWeight = m_relief ? 1.0 - 0.6 * smoothstep(150, 900, m_time) : 0.0;
     glUniform1f(loc(m_surfaceProgram, "uReliefWeight"), float(reliefWeight));

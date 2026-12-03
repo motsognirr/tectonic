@@ -39,10 +39,16 @@ struct Boundaries {
         quint8 polarity;  // subduction: 0 unknown, 1 left, 2 right
         std::vector<QVector3D> points;
     };
+    // A subduction tooth: where it sits on the trench and the trench's direction there.
+    struct Tooth {
+        QVector3D position, tangent;
+    };
     float step = 1;
     std::vector<std::vector<Strip>> snapshots;
     bool load(const QString &path, QString *error);
     const std::vector<Strip> *at(double ma) const;
+    // Teeth every `spacing` radians along a line, the first half a spacing in.
+    static std::vector<Tooth> teeth(const std::vector<QVector3D> &points, double spacing);
 };
 
 // Plate rotations sampled from the plate model: a unit quaternion per plate

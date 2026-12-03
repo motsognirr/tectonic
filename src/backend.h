@@ -20,11 +20,13 @@ class Backend : public QObject {
     Q_PROPERTY(double modelStart READ modelStart CONSTANT)
     Q_PROPERTY(QString timeText READ timeText NOTIFY infoChanged)
     Q_PROPERTY(QString timeShort READ timeShort NOTIFY infoChanged)
-    Q_PROPERTY(QVariantList chain READ chain NOTIFY infoChanged)
+    // The chain and the events feed Repeaters, so they only notify when their
+    // contents change, not on every frame of playback.
+    Q_PROPERTY(QVariantList chain READ chain NOTIFY chainChanged)
     Q_PROPERTY(QString glaciation READ glaciation NOTIFY infoChanged)
     Q_PROPERTY(double seaLevel READ seaLevel NOTIFY infoChanged)
     Q_PROPERTY(double iceIntensity READ iceIntensity NOTIFY infoChanged)
-    Q_PROPERTY(QStringList events READ events NOTIFY infoChanged)
+    Q_PROPERTY(QStringList events READ events NOTIFY eventsChanged)
     Q_PROPERTY(bool schematic READ schematic NOTIFY infoChanged)
     Q_PROPERTY(double eventWindow READ eventWindow WRITE setEventWindow NOTIFY infoChanged)
     Q_PROPERTY(QVariantList units READ units NOTIFY languageChanged)
@@ -46,11 +48,11 @@ public:
 
     QString timeText() const;
     QString timeShort() const;
-    QVariantList chain() const;
+    QVariantList chain() const { return m_chain; }
     QString glaciation() const;
     double seaLevel() const;
     double iceIntensity() const;
-    QStringList events() const;
+    QStringList events() const { return m_events; }
     bool schematic() const;
     double eventWindow() const { return m_eventWindow; }
     void setEventWindow(double window);
@@ -66,17 +68,20 @@ public:
     static QString formatTime(double ma);
 
 public slots:
-    void retranslate() { emit languageChanged(); emit infoChanged(); }
+    void retranslate();
 
 signals:
     void timeChanged();
     void playingChanged();
     void speedChanged();
     void infoChanged();
+    void chainChanged();
+    void eventsChanged();
     void languageChanged();
 
 private:
     void tick();
+    void updateLists();
 
     const GeoData *m_data;
     const Climate *m_climate;
@@ -85,6 +90,8 @@ private:
     bool m_playing = false;
     double m_speed = 10;
     double m_eventWindow = 10;
+    QVariantList m_chain;
+    QStringList m_events;
     QTimer m_timer;
     QElapsedTimer m_clock;
 };

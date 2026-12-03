@@ -14,6 +14,7 @@ Backend::Backend(const GeoData *data, const Climate *climate, const QString &dat
     m_timer.setInterval(16);
     m_timer.setTimerType(Qt::PreciseTimer);
     connect(&m_timer, &QTimer::timeout, this, &Backend::tick);
+    updateLists();
 }
 
 double Backend::oldest() const { return Timescale::kSolidSurface; }
@@ -27,6 +28,7 @@ void Backend::setTime(double time) {
     m_time = time;
     emit timeChanged();
     emit infoChanged();
+    updateLists();
 }
 
 void Backend::setPlaying(bool playing) {
@@ -55,6 +57,13 @@ void Backend::setEventWindow(double window) {
         return;
     m_eventWindow = window;
     emit infoChanged();
+    updateLists();
+}
+
+void Backend::retranslate() {
+    emit languageChanged();
+    emit infoChanged();
+    updateLists();
 }
 
 void Backend::tick() {
@@ -104,8 +113,8 @@ QString Backend::timeShort() const {
     return locale.toString(m_time * 1000.0, 'f', m_time < 0.01 ? 3 : 2) + " ka";
 }
 
-QVariantList Backend::chain() const {
-    QVariantList list;
+void Backend::updateLists() {
+    QVariantList chain;
     for (int level = 0; level <= 3; ++level) {
         if (const TimeUnit *u = Timescale::unitAt(level, m_time)) {
             QVariantMap m;
@@ -114,10 +123,21 @@ QVariantList Backend::chain() const {
             m["color"] = QString::fromLatin1(u->color);
             m["start"] = u->start;
             m["end"] = u->end;
-            list << m;
+            chain << m;
         }
     }
-    return list;
+    if (chain != m_chain) {
+        m_chain = chain;
+        emit chainChanged();
+    }
+
+    QStringList events;
+    for (const HistoryEvent *e : Timescale::eventsAt(m_time, m_eventWindow))
+        events << QCoreApplication::translate("Timescale", e->text);
+    if (events != m_events) {
+        m_events = events;
+        emit eventsChanged();
+    }
 }
 
 QString Backend::glaciation() const {
@@ -130,13 +150,6 @@ double Backend::seaLevel() const {
 
 double Backend::iceIntensity() const {
     return m_climate ? m_climate->at(m_time).intensity : 0.0;
-}
-
-QStringList Backend::events() const {
-    QStringList list;
-    for (const HistoryEvent *e : Timescale::eventsAt(m_time, m_eventWindow))
-        list << QCoreApplication::translate("Timescale", e->text);
-    return list;
 }
 
 bool Backend::schematic() const { return m_time > modelStart(); }

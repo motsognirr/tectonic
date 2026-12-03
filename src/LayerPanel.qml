@@ -104,8 +104,17 @@ Pane {
                     { label: "Svenska", code: "sv" },
                     { label: "English", code: "en" }
                 ]
-                Component.onCompleted: currentIndex = Math.max(0, indexOfValue(translator.languageOverride))
+                // The labels are translated, so a language change rebuilds the
+                // model and resets the selection; pick the language again then,
+                // and when the saved language is applied at startup.
+                function sync() { currentIndex = Math.max(0, indexOfValue(translator.languageOverride)) }
+                Component.onCompleted: sync()
+                onModelChanged: sync()
                 onActivated: translator.languageOverride = currentValue
+                Connections {
+                    target: translator
+                    function onChanged() { language.sync() }
+                }
             }
         }
     }

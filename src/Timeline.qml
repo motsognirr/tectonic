@@ -39,9 +39,13 @@ Item {
         var pad = (older - younger) * 0.03
         setView(older + pad, Math.max(0, younger - pad))
     }
+    // Pages the view when t leaves it, leaving most of the new view ahead of
+    // t in the direction it was moving.
     function follow(t) {
-        if (t > viewOld || t < viewYoung)
+        if (t > viewOld)
             setView(t + span * 0.9, t - span * 0.1)
+        else if (t < viewYoung)
+            setView(t + span * 0.1, t - span * 0.9)
     }
     function unitAt(level, t) {
         var units = backend.units

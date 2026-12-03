@@ -44,8 +44,6 @@ ApplicationWindow {
         backend.time = settings.time
     }
     Component.onDestruction: {
-        if (!persistSettings)
-            return
         settings.language = translator.languageOverride
         settings.time = backend.time
         settings.viewOld = timeline.viewOld
@@ -280,7 +278,7 @@ ApplicationWindow {
         HelpOverlay {
             anchors.fill: parent
             visible: win.helpVisible
-            onVisibleChanged: win.helpVisible = visible
+            onCloseRequested: win.helpVisible = false
         }
 
         Rectangle {

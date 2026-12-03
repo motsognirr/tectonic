@@ -38,7 +38,8 @@ signals:
     void changed();
 
 private:
-    void reload();
+    // Re-reads the language; true if it changed (and `changed` was emitted).
+    bool reload();
 
     QString m_languageFile;
     QString m_catalogDirectory;

@@ -35,6 +35,9 @@ Shape shapeOf(const Glaciation &g) {
 constexpr double kHoloceneD18O = 3.23;
 constexpr double kLgmD18O = 4.95;
 constexpr double kLgmSeaLevel = -125.0;
+// Myr beyond the oldest LR04 sample over which the ice state blends into the
+// pre-LR04 model.
+constexpr double kIceHandover = 0.5;
 
 }  // namespace
 
@@ -149,13 +152,21 @@ IceState Climate::at(double ma) const {
     }
 
     const double lr04 = lr04End();
+    if (lr04 > 0 && ma <= lr04 + kIceHandover) {
+        // Ice follows LR04 inside the record and blends from its oldest value
+        // into the state above over kIceHandover beyond it, so the ice sheets
+        // do not jump where the record ends.
+        const double index = (d18oAt(std::min(ma, lr04)) - kHoloceneD18O) / (kLgmD18O - kHoloceneD18O);
+        const double w = smoothstep(lr04, lr04 + kIceHandover, ma);
+        auto blend = [w](double record, double before) { return (1 - w) * record + w * before; };
+        s.sheetIndex = blend(index, s.sheetIndex);
+        s.sheetPresence = blend(1, s.sheetPresence);
+        s.seaLimitSouth = blend(64 - 10 * index, s.seaLimitSouth);
+        s.seaLimitNorth = blend(81 - 22 * std::max(index, -0.2), s.seaLimitNorth);
+        s.intensity = blend(std::clamp(0.3 + 0.7 * index, 0.25, 1.0), s.intensity);
+    }
     if (lr04 > 0 && ma <= lr04) {
         const double index = (d18oAt(ma) - kHoloceneD18O) / (kLgmD18O - kHoloceneD18O);
-        s.sheetIndex = index;
-        s.sheetPresence = 1;
-        s.seaLimitSouth = 64 - 10 * index;
-        s.seaLimitNorth = 81 - 22 * std::max(index, -0.2);
-        s.intensity = std::clamp(0.3 + 0.7 * index, 0.25, 1.0);
         const double eustatic = index > 0 ? kLgmSeaLevel * index : -60 * index;
         // Blend into the long-term curve over the oldest 0.3 Myr of LR04 so
         // the hand-over is continuous.

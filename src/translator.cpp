@@ -92,7 +92,7 @@ QString Translator::translate(const char *, const char *sourceText, const char *
     return {};
 }
 
-void Translator::reload() {
+bool Translator::reload() {
     const auto paths = m_watcher.files() + m_watcher.directories();
     if (!paths.isEmpty())
         m_watcher.removePaths(paths);
@@ -108,7 +108,7 @@ void Translator::reload() {
     // Catalogs are compiled in, so only a different language needs a reload.
     const QString language = m_override.isEmpty() ? readLanguage(m_languageFile) : m_override;
     if (language == m_language)
-        return;
+        return false;
 
     // English first (it carries the plural forms of counted strings), then
     // the base language and the regional file over it (pt, then pt-BR), so a
@@ -134,6 +134,7 @@ void Translator::reload() {
     QLocale::setDefault(locale);
     QGuiApplication::setLayoutDirection(locale.textDirection());
     emit changed();
+    return true;
 }
 
 void Translator::setLanguageOverride(const QString &code) {
@@ -141,6 +142,8 @@ void Translator::setLanguageOverride(const QString &code) {
     if (code == m_override || !valid.match(code).hasMatch())
         return;
     m_override = code;
-    reload();
-    emit changed();
+    // The override itself is a property, so it notifies even when the
+    // language stays the same.
+    if (!reload())
+        emit changed();
 }

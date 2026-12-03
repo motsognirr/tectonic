@@ -7,7 +7,9 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSettings>
 #include <QSurfaceFormat>
+#include <QTemporaryDir>
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QUrl>
@@ -55,6 +57,14 @@ int main(int argc, char *argv[]) {
     parser.addOption({"play", "Start playing at once."});
     parser.process(app);
 
+    // One-off renders (screenshots, benchmarks) start from the default layers,
+    // timeline and language, and leave the user's saved settings alone: they
+    // read and write a throwaway settings directory.
+    const bool oneOff = parser.isSet("screenshot") || qEnvironmentVariableIsSet("TECTONIC_BENCH");
+    QTemporaryDir oneOffSettings;
+    if (oneOff)
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, oneOffSettings.path());
+
     // Installed before anything is translated, and every qsTr() binding is
     // re-evaluated when the language changes.
     Translator translator;
@@ -78,10 +88,6 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
-    // One-off renders (screenshots, benchmarks) leave the user's saved time,
-    // view and language alone.
-    const bool oneOff = parser.isSet("screenshot") || qEnvironmentVariableIsSet("TECTONIC_BENCH");
-    engine.rootContext()->setContextProperty("persistSettings", !oneOff);
     if (parser.isSet("language"))
         translator.setLanguageOverride(parser.value("language"));
     engine.load(QUrl("qrc:/Main.qml"));

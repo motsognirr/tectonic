@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QtMath>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -34,15 +35,31 @@ public:
         m_pos = 4;
         return true;
     }
-    template <typename T> bool read(T *out, size_t count, QString *error) {
-        const size_t bytes = sizeof(T) * count;
-        if (m_pos + bytes > size_t(m_data.size())) {
+    // Whether `count` items of `size` bytes are left, checked before any
+    // buffer is sized from a header so a damaged count cannot exhaust memory.
+    bool fits(size_t count, size_t size, QString *error) {
+        if (count > (size_t(m_data.size()) - m_pos) / size) {
             *error = QCoreApplication::translate("GeoData", "%1 is truncated").arg(m_path);
             return false;
         }
-        std::memcpy(out, m_data.constData() + m_pos, bytes);
-        m_pos += bytes;
         return true;
+    }
+    template <typename T> bool read(T *out, size_t count, QString *error) {
+        if (!fits(count, sizeof(T), error))
+            return false;
+        std::memcpy(out, m_data.constData() + m_pos, sizeof(T) * count);
+        m_pos += sizeof(T) * count;
+        return true;
+    }
+    template <typename T> bool readVector(std::vector<T> *out, size_t count, QString *error) {
+        if (!fits(count, sizeof(T), error))
+            return false;
+        out->resize(count);
+        return read(out->data(), count, error);
+    }
+    bool invalid(QString *error) const {
+        *error = QCoreApplication::translate("GeoData", "%1 is not a tectonic data file").arg(m_path);
+        return false;
     }
 
 private:
@@ -56,16 +73,22 @@ QVector3D unitFromLatLon(double lat, double lon) {
     return QVector3D(std::cos(la) * std::cos(lo), std::cos(la) * std::sin(lo), std::sin(la));
 }
 
+bool indicesInRange(const std::vector<quint32> &indices, size_t vertexCount) {
+    return indices.empty() || *std::max_element(indices.begin(), indices.end()) < vertexCount;
+}
+
 }  // namespace
 
 bool Mesh::load(const QString &path, QString *error) {
     Reader r;
     quint32 header[3];
-    if (!r.open(path, error) || !r.magic("TMSH", error) || !r.read(header, 3, error))
+    if (!r.open(path, error) || !r.magic("TMSH", error) || !r.read(header, 3, error) ||
+        !r.readVector(&vertices, size_t(header[0]) * 6, error) || !r.readVector(&indices, header[1], error))
         return false;
-    vertices.resize(size_t(header[0]) * 6);
-    indices.resize(header[1]);
-    if (!r.read(vertices.data(), vertices.size(), error) || !r.read(indices.data(), indices.size(), error))
+    if (!indicesInRange(indices, header[0]))
+        return r.invalid(error);
+    constexpr size_t kChunkBytes = 7 * 4;
+    if (!r.fits(header[2], kChunkBytes, error))
         return false;
     chunks.resize(header[2]);
     for (auto &c : chunks) {
@@ -73,6 +96,8 @@ bool Mesh::load(const QString &path, QString *error) {
         float f[4];
         if (!r.read(&plate, 1, error) || !r.read(f, 4, error) || !r.read(&first, 1, error) || !r.read(&count, 1, error))
             return false;
+        if (size_t(first) + count > indices.size())
+            return r.invalid(error);
         c = {plate, QVector3D(f[0], f[1], f[2]), f[3], first, count};
     }
     return true;
@@ -81,11 +106,10 @@ bool Mesh::load(const QString &path, QString *error) {
 bool Lines::load(const QString &path, QString *error) {
     Reader r;
     quint32 header[2];
-    if (!r.open(path, error) || !r.magic("TLIN", error) || !r.read(header, 2, error))
+    if (!r.open(path, error) || !r.magic("TLIN", error) || !r.read(header, 2, error) ||
+        !r.readVector(&vertices, size_t(header[0]) * 6, error) || !r.readVector(&indices, header[1], error))
         return false;
-    vertices.resize(size_t(header[0]) * 6);
-    indices.resize(header[1]);
-    return r.read(vertices.data(), vertices.size(), error) && r.read(indices.data(), indices.size(), error);
+    return indicesInRange(indices, header[0]) || r.invalid(error);
 }
 
 bool Boundaries::load(const QString &path, QString *error) {
@@ -93,11 +117,16 @@ bool Boundaries::load(const QString &path, QString *error) {
     quint32 count;
     if (!r.open(path, error) || !r.magic("TBND", error) || !r.read(&count, 1, error) || !r.read(&step, 1, error))
         return false;
+    if (!(step > 0))
+        return r.invalid(error);
+    // Every snapshot holds at least its strip count.
+    if (!r.fits(count, sizeof(quint32), error))
+        return false;
     snapshots.resize(count);
     std::vector<qint16> buffer;
     for (auto &snapshot : snapshots) {
         quint32 strips;
-        if (!r.read(&strips, 1, error))
+        if (!r.read(&strips, 1, error) || !r.fits(strips, 4, error))  // kind, polarity, point count
             return false;
         snapshot.resize(strips);
         for (auto &strip : snapshot) {
@@ -124,15 +153,39 @@ const std::vector<Boundaries::Strip> *Boundaries::at(double ma) const {
     return &snapshots[size_t(index)];
 }
 
+std::vector<Boundaries::Tooth> Boundaries::teeth(const std::vector<QVector3D> &points, double spacing) {
+    std::vector<Tooth> result;
+    if (!(spacing > 0))
+        return result;
+    // `next` is the distance from the start of the current segment to the
+    // next tooth, so the spacing carries over segment ends unchanged.
+    double next = spacing * 0.5;
+    for (size_t i = 1; i < points.size(); ++i) {
+        const QVector3D a = points[i - 1], b = points[i];
+        const double length = std::acos(std::clamp(double(QVector3D::dotProduct(a, b)), -1.0, 1.0));
+        if (length <= 0)
+            continue;
+        const QVector3D tangent = (b - a).normalized();
+        for (; next < length; next += spacing) {
+            const float f = float(next / length);
+            result.push_back({(a * (1 - f) + b * f).normalized(), tangent});
+        }
+        next -= length;
+    }
+    return result;
+}
+
 bool Rotations::load(const QString &path, QString *error) {
     Reader r;
     quint32 header[2];
     float step;
     if (!r.open(path, error) || !r.magic("TROT", error) || !r.read(header, 2, error) || !r.read(&step, 1, error))
         return false;
-    std::vector<qint32> ids(header[0]);
-    std::vector<float> data(size_t(header[0]) * header[1] * 4);
-    if (!r.read(ids.data(), ids.size(), error) || !r.read(data.data(), data.size(), error))
+    if (!(step > 0))
+        return r.invalid(error);
+    std::vector<qint32> ids;
+    std::vector<float> data;
+    if (!r.readVector(&ids, header[0], error) || !r.readVector(&data, size_t(header[0]) * header[1] * 4, error))
         return false;
     setSamples(int(header[0]), int(header[1]), step, std::move(data));
     return true;
@@ -250,7 +303,8 @@ bool GeoData::load(const QString &directory) {
         return false;
 
     QFile reliefFile(directory + "/relief.i16");
-    if (!reliefFile.open(QIODevice::ReadOnly) || reliefFile.size() != qint64(reliefWidth) * reliefHeight * 2) {
+    if (reliefWidth <= 0 || reliefHeight <= 0 || !reliefFile.open(QIODevice::ReadOnly) ||
+        reliefFile.size() != qint64(reliefWidth) * reliefHeight * 2) {
         m_error = QCoreApplication::translate("GeoData", "Cannot read %1").arg(reliefFile.fileName());
         return false;
     }
