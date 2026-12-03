@@ -63,6 +63,7 @@ public:
 
     Q_INVOKABLE QVariantList iceCurve(double from, double to, int samples) const;
     Q_INVOKABLE QString formatAge(double ma, double step) const;
+    Q_INVOKABLE QString timeTextAt(double ma) const { return formatTime(ma); }
     Q_INVOKABLE void togglePlaying() { setPlaying(!m_playing); }
 
     static QString formatTime(double ma);

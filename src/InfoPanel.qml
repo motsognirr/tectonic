@@ -19,16 +19,42 @@ Pane {
         return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 0.45 ? "#15161a" : "white"
     }
 
+    // The time heading keeps one size and one line while the time runs: it is
+    // sized once per language so the longest form it can take fits ("for
+    // 3,888 billion years ago"), and its digits are all the same width.
+    // Otherwise it would wrap for some times and not others, and everything
+    // under it would jump.
+    FontMetrics {
+        id: headingMetrics
+        font.family: heading.font.family
+        font.pixelSize: 26
+        font.weight: Font.DemiBold
+        font.features: { "tnum": 1 }
+    }
+    readonly property real headingSize: {
+        translator.language  // the wording and number format change with it
+        var widest = 1
+        for (const ma of [0.88888, 8.88, 88.8, 888, 3888])
+            widest = Math.max(widest, headingMetrics.advanceWidth(backend.timeTextAt(ma)))
+        return Math.min(26, Math.floor(26 * 0.97 * heading.width / widest))
+    }
+
     ColumnLayout {
         width: parent.width
         spacing: 8
 
         Label {
+            id: heading
             text: backend.timeText
-            font.pixelSize: 26
+            font.pixelSize: root.headingSize
             font.weight: Font.DemiBold
+            font.features: { "tnum": 1 }
             Layout.fillWidth: true
-            wrapMode: Text.Wrap
+            // Never wraps; shrinks rather than overflow if a form is wider
+            // than the measured ones.
+            wrapMode: Text.NoWrap
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 12
         }
         Label {
             text: backend.timeShort
